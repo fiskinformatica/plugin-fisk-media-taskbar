@@ -192,11 +192,11 @@ void paint_layer(HWND hwnd,bool pop){
                 }
                 
                 auto& qr=cachedQR.value();
-                int n=qr.getSize(),scale=std::max(1,px(174)/(n+8)),side=(n+8)*scale;
+                int n=qr.getSize(),scale=std::max(1,px(188)/(n+8)),side=(n+8)*scale;
                 g.ResetTransform();
                 g.SetSmoothingMode(SmoothingModeNone);
                 SolidBrush white(Color(255,255,255,255)),black(Color(255,0,0,0));
-                int x=(width-side)/2,y=px(118);
+                int x=(width-side)/2,y=px(108);
                 g.FillRectangle(&white,x,y,side,side);
                 for(int j=0;j<n;++j)
                     for(int i=0;i<n;++i)
@@ -590,7 +590,15 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
             return 0;
         
         case REPOSITION:
-            if(config.overlay)SetTimer(host,LAYOUT,250,nullptr);
+            if(config.overlay){
+                // Explorer may raise the taskbar on focus changes. Restore the
+                // widget immediately; leave geometry checks debounced.
+                HWND bar=FindWindowW(L"Shell_TrayWnd",nullptr);
+                if(bar && IsWindowVisible(widget) && taskbar_above_widget(bar))
+                    SetWindowPos(widget,HWND_TOPMOST,0,0,0,0,
+                                 SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+                SetTimer(host,LAYOUT,250,nullptr);
+            }
             return 0;
         
         case WM_TIMER:
