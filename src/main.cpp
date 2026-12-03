@@ -337,12 +337,19 @@ void copy_pin(){
 }
 
 struct OccupiedArea { RECT area; HWND tray; bool occupied=false; bool checked=false; };
+bool is_task_list_window(HWND window){
+    wchar_t name[128]{};
+    if(!GetClassNameW(window,name,128))return false;
+    return wcscmp(name,L"MSTaskListWClass")==0 || wcscmp(name,L"MSTaskSwWClass")==0;
+}
 BOOL CALLBACK check_child(HWND child, LPARAM value){
     auto& data=*reinterpret_cast<OccupiedArea*>(value);
-    if(child==widget || child==data.tray || IsChild(data.tray,child) || !IsWindowVisible(child)) return TRUE;
+    if(child==widget || child==data.tray || (data.tray&&IsChild(data.tray,child))) return TRUE;
     wchar_t name[128]{}; GetClassNameW(child,name,128);
-    if(wcscmp(name,L"MSTaskListWClass")!=0 && wcscmp(name,L"Start")!=0 && wcscmp(name,L"Button")!=0) return TRUE;
-    if(wcscmp(name,L"MSTaskListWClass")!=0){
+    const bool taskList=is_task_list_window(child);
+    if(!taskList&&!IsWindowVisible(child))return TRUE;
+    if(!taskList && wcscmp(name,L"Start")!=0 && wcscmp(name,L"Button")!=0) return TRUE;
+    if(!taskList){
         RECT bounds{}, overlap{};
         if(IsWindowEnabled(child) && GetWindowRect(child,&bounds) && IntersectRect(&overlap,&data.area,&bounds)) data.occupied=true;
         return data.occupied?FALSE:TRUE;
@@ -362,14 +369,18 @@ BOOL CALLBACK check_child(HWND child, LPARAM value){
        FAILED(cache->AddProperty(UIA_IsOffscreenPropertyId)) ||
        FAILED(root->FindAllBuildCache(TreeScope_Descendants,buttons.Get(),cache.Get(),&elements)) || !elements){
         log_diagnostic(L"Widget geometry: cannot inspect taskbar buttons");
-        data.occupied=true; return FALSE;
+        log_diagnostic(L"Widget geometry: UI Automation unavailable; using taskbar geometry fallback");
+        return TRUE;
     }
     int count=0; elements->get_Length(&count);
     for(int i=0;i<count;++i){
         ComPtr<IUIAutomationElement> e; RECT bounds{}, overlap{}; BOOL offscreen=TRUE;
         if(FAILED(elements->GetElement(i,&e)) || !e ||
            FAILED(e->get_CachedIsOffscreen(&offscreen)) ||
-           FAILED(e->get_CachedBoundingRectangle(&bounds))){data.occupied=true; return FALSE;}
+           FAILED(e->get_CachedBoundingRectangle(&bounds))){
+            log_diagnostic(L"Widget geometry: incomplete taskbar button data; using taskbar geometry fallback");
+            return TRUE;
+        }
         if(!offscreen && IntersectRect(&overlap,&data.area,&bounds)){
             log_diagnostic(L"Widget geometry: taskbar button overlaps target");
             data.occupied=true; return FALSE;
@@ -377,11 +388,27 @@ BOOL CALLBACK check_child(HWND child, LPARAM value){
     }
     return TRUE;
 }
+HWND find_taskbar_descendant(HWND parent,const wchar_t* name);
 bool free_region(HWND bar,RECT r){
-    OccupiedArea data{r,FindWindowExW(bar,nullptr,L"TrayNotifyWnd",nullptr)};
+    OccupiedArea data{r,find_taskbar_descendant(bar,L"TrayNotifyWnd")};
     EnumChildWindows(bar,check_child,reinterpret_cast<LPARAM>(&data));
-    if(!data.checked){log_diagnostic(L"Widget geometry: taskbar button list unavailable"); return false;}
+    if(!data.checked)log_diagnostic(L"Widget geometry: taskbar button list unavailable; using taskbar geometry fallback");
     return !data.occupied;
+}
+
+struct FindClassData { const wchar_t* name; HWND found; };
+BOOL CALLBACK find_descendant_class(HWND child,LPARAM value){
+    auto& data=*reinterpret_cast<FindClassData*>(value);
+    wchar_t name[128]{};
+    if(GetClassNameW(child,name,128)&&wcscmp(name,data.name)==0){data.found=child;return FALSE;}
+    return TRUE;
+}
+HWND find_taskbar_descendant(HWND parent,const wchar_t* name){
+    HWND direct=FindWindowExW(parent,nullptr,name,nullptr);
+    if(direct)return direct;
+    FindClassData data{name,nullptr};
+    EnumChildWindows(parent,find_descendant_class,reinterpret_cast<LPARAM>(&data));
+    return data.found;
 }
 
 void visibility(bool show,const wchar_t* reason){
@@ -412,8 +439,12 @@ void position(){
     }
     
     RECT b{},t{};
-    auto notify=FindWindowExW(bar,nullptr,L"TrayNotifyWnd",nullptr);
-    if(!notify||!GetWindowRect(bar,&b)||!GetWindowRect(notify,&t)){
+    APPBARDATA taskbarPosition{sizeof taskbarPosition};
+    if(!SHAppBarMessage(ABM_GETTASKBARPOS,&taskbarPosition)||
+       IsRectEmpty(&taskbarPosition.rc))GetWindowRect(bar,&b);
+    else b=taskbarPosition.rc;
+    auto notify=find_taskbar_descendant(bar,L"TrayNotifyWnd");
+    if(!notify||IsRectEmpty(&b)||!GetWindowRect(notify,&t)){
         visibility(false,L"tray geometry unavailable");
         return;
     }
