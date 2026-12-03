@@ -1,0 +1,18 @@
+# Fisk Media Widget — implementação inicial nativa
+
+Projeto C++20 / Win32, GDI+ para composição ARGB sob demanda, WinHTTP e QR local (Nayuki). Um processo, nenhuma WebView. A identidade visual usa o favicon original e as cores do ZIP. Não é uma versão validada para produção.
+
+## Compilar no Windows
+Instale Visual Studio 2022 Build Tools com Desktop development with C++, Windows SDK, CMake 3.24+ e Git. A primeira build baixa nlohmann/json 3.11.3 e QR-Code-generator 1.8.0. Execute `powershell -ExecutionPolicy Bypass -File .\build.ps1`. O executável fica em `build\Release\FiskMediaWidget.exe`. O runtime MSVC é vinculado estaticamente. Não é necessário instalar Visual Studio nas máquinas de destino.
+
+## Configuração
+Ao iniciar, o programa cria `%LOCALAPPDATA%\FiskMediaWidget\config.json`. Encerre, configure `apiKey` com a chave de cliente autorizada do Firebase (a mesma configuração original, não uma service account), e reinicie. Não altere regras Firestore para expor informações. O endpoint é `config/access`. Por padrão deriva o PIN público a partir de `dailySalt` com o algoritmo do ZIP, sem usar `staffPin`, que pode ser uma credencial da equipe. Caso o backend ofereça um campo de PIN público explicitamente autorizado, configure `directPinField` com o nome dele. Confirme os resultados com a página de acesso antes de distribuir. A documentação pública do site distingue PIN de aluno e senha de equipe; o contrato Firebase atual não foi verificado ao vivo. O fuso é UTC-3 (São Paulo hoje); adaptar se houver mudança legal de fuso. O QR usa `https://fisk.limosin.com.br/#/?pin=...` do ZIP, ainda sujeito a teste real.
+
+## Barra de tarefas
+Modo estável inicial: ícone na bandeja; clique abre o popover, botão direito abre menu. Para experimentar o widget transparente com PIN ao lado da bandeja, altere `experimentalOverlay` para `true` e reinicie. O código tenta identificar uma área livre por UI Automation; se não conseguir, fica na bandeja. Essa heurística não é uma garantia: Windows não oferece API pública para reservar uma faixa nessa posição. Não habilitar em produção sem testar colisões, tela cheia, mudanças de layout e múltiplos monitores. A integração atual só considera a barra primária, e não acompanha todas as mudanças de geometria. O modo overlay pode nunca aparecer em determinadas builds do Windows 11. Não há injeção no Explorer.
+
+## Estado atual
+Implementados: consulta assíncrona, timeout, backoff, estado offline, expiração, temas claro/escuro, QR local, popover, menu, instância única, reativação após reinício do Explorer, configuração por usuário. Renderização GDI+ foi escolhida em vez de Direct2D para simplificar a composição alpha; medir antes de decidir se vale migrar. Sem polling de renderização. Não há instalador, auto-start, acessibilidade completa de controles customizados, tratamento completo de mudança de DPI/monitor, ou monitoramento de rede. A sincronização usa relógio do servidor para calcular período e relógio local para invalidar; requer relógio local correto. O shutdown pode aguardar a requisição em curso.
+
+## Validação pendente
+Não foi compilado ou executado no Windows nesta entrega. Execute os testes CTest, verifique cada PIN contra a biblioteca (inclusive viradas, zeros, dia 31, biweekly/30d), teste leitura do QR em Android/iOS, e execute a matriz em `VALIDACAO.md`. Não há executável pré-compilado nem métricas medidas. As dependências são baixadas no build; não estão vendorizadas no ZIP. Licenças: nlohmann/json MIT e Nayuki MIT, preservadas nos respectivos repositórios baixados. Revise e distribua os avisos de licença junto ao binário.
