@@ -1,18 +1,52 @@
-# Fisk Media Widget — implementação inicial nativa
+# Fisk Media Widget
 
-Projeto C++20 / Win32, GDI+ para composição ARGB sob demanda, WinHTTP e QR local (Nayuki). Um processo, nenhuma WebView. A identidade visual usa o favicon original e as cores do ZIP. Não é uma versão validada para produção.
+Widget nativo C++20 para Windows 10 e 11 x64. O aplicativo usa Win32, GDI+, WinHTTP e geração local de QR Code.
 
-## Compilar no Windows
-Instale Visual Studio 2022 Build Tools com Desktop development with C++, Windows SDK, CMake 3.24+ e Git. A primeira build baixa nlohmann/json 3.11.3 e QR-Code-generator 1.8.0. Execute `powershell -ExecutionPolicy Bypass -File .\build.ps1`. O executável fica em `build\Release\FiskMediaWidget.exe`. O runtime MSVC é vinculado estaticamente. Não é necessário instalar Visual Studio nas máquinas de destino.
+## Compilação
 
-## Configuração
-Ao iniciar, o programa cria `%LOCALAPPDATA%\FiskMediaWidget\config.json`. Encerre, configure `apiKey` com a chave de cliente autorizada do Firebase (a mesma configuração original, não uma service account), e reinicie. Não altere regras Firestore para expor informações. O endpoint é `config/access`. Por padrão deriva o PIN público a partir de `dailySalt` com o algoritmo do ZIP, sem usar `staffPin`, que pode ser uma credencial da equipe. Caso o backend ofereça um campo de PIN público explicitamente autorizado, configure `directPinField` com o nome dele. Confirme os resultados com a página de acesso antes de distribuir. A documentação pública do site distingue PIN de aluno e senha de equipe; o contrato Firebase atual não foi verificado ao vivo. O fuso é UTC-3 (São Paulo hoje); adaptar se houver mudança legal de fuso. O QR usa `https://fisk.limosin.com.br/#/?pin=...` do ZIP, ainda sujeito a teste real.
+Instale Visual Studio 2022 Build Tools com o desenvolvimento para desktop em C++, Windows SDK, CMake 3.24 ou superior e Git. Na primeira execução, o CMake baixa nlohmann/json e QR-Code-generator. Execute:
 
-## Barra de tarefas
-Modo estável inicial: ícone na bandeja; clique abre o popover, botão direito abre menu. Para experimentar o widget transparente com PIN ao lado da bandeja, altere `experimentalOverlay` para `true` e reinicie. O código tenta identificar uma área livre por UI Automation; se não conseguir, fica na bandeja. Essa heurística não é uma garantia: Windows não oferece API pública para reservar uma faixa nessa posição. Não habilitar em produção sem testar colisões, tela cheia, mudanças de layout e múltiplos monitores. A integração atual só considera a barra primária, e não acompanha todas as mudanças de geometria. O modo overlay pode nunca aparecer em determinadas builds do Windows 11. Não há injeção no Explorer.
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
 
-## Estado atual
-Implementados: consulta assíncrona, timeout, backoff, estado offline, expiração, temas claro/escuro, QR local, popover, menu, instância única, reativação após reinício do Explorer, configuração por usuário. Renderização GDI+ foi escolhida em vez de Direct2D para simplificar a composição alpha; medir antes de decidir se vale migrar. Sem polling de renderização. Não há instalador, auto-start, acessibilidade completa de controles customizados, tratamento completo de mudança de DPI/monitor, ou monitoramento de rede. A sincronização usa relógio do servidor para calcular período e relógio local para invalidar; requer relógio local correto. O shutdown pode aguardar a requisição em curso.
+O script compila em Release x64, executa os testes e copia o executável para `dist\FiskMediaWidget.exe`. O runtime do MSVC é vinculado estaticamente; não é necessário instalar o Visual C++ Redistributable.
 
-## Validação pendente
-Não foi compilado ou executado no Windows nesta entrega. Execute os testes CTest, verifique cada PIN contra a biblioteca (inclusive viradas, zeros, dia 31, biweekly/30d), teste leitura do QR em Android/iOS, e execute a matriz em `VALIDACAO.md`. Não há executável pré-compilado nem métricas medidas. As dependências são baixadas no build; não estão vendorizadas no ZIP. Licenças: nlohmann/json MIT e Nayuki MIT, preservadas nos respectivos repositórios baixados. Revise e distribua os avisos de licença junto ao binário.
+## Instalador
+
+Instale o Inno Setup 6.4.3 e execute, após o build:
+
+```powershell
+& 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /DAppVersion=1.0.0 installer\FiskMediaWidget.iss
+$hash = (Get-FileHash dist\FiskMediaWidget-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+"$hash  FiskMediaWidget-Setup.exe" | Out-File -Encoding ascii dist\FiskMediaWidget-Setup.exe.sha256
+```
+
+O resultado é `dist\FiskMediaWidget-Setup.exe`. O instalador é por usuário, não solicita administrador e instala em `%LOCALAPPDATA%\Programs\FiskMediaWidget`. Cria um atalho no menu Iniciar, habilita a inicialização automática no registro do usuário por padrão e inicia o widget ao terminar. A opção de inicialização automática pode ser desmarcada durante a instalação. Atualizações substituem os arquivos do programa e preservam `%LOCALAPPDATA%\FiskMediaWidget\config.json`; o desinstalador também preserva essa configuração e remove a entrada de inicialização automática.
+
+Para instalação silenciosa, com inicialização automática habilitada:
+
+```powershell
+.\FiskMediaWidget-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+```
+
+Para desativar a inicialização automática durante uma instalação silenciosa, acrescente `/MERGETASKS="!autostart"`. A instalação silenciosa também inicia o widget. O desinstalador instalado aceita `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`. Não há assinatura digital configurada para o executável ou instalador.
+
+## Publicação no GitHub
+
+O workflow `.github/workflows/release.yml` compila e testa no Windows, gera o instalador e o checksum SHA-256 e disponibiliza ambos como artefatos. A execução manual pelo GitHub Actions cria apenas os artefatos. Um push de tag no formato `vMAJOR.MINOR.PATCH`, por exemplo `v1.0.0`, também publica uma GitHub Release com `FiskMediaWidget-Setup.exe` e `FiskMediaWidget-Setup.exe.sha256`. Não crie nem envie a tag até aprovar a publicação.
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+O workflow usa o Inno Setup 6.4.3, validando o SHA-256 e a assinatura do download. O repositório precisa permitir que GitHub Actions escreva em `contents` para criar a release. Confira o checksum após baixar:
+
+```powershell
+Get-FileHash .\FiskMediaWidget-Setup.exe -Algorithm SHA256
+```
+
+## Configuração e dependências
+
+O aplicativo mantém sua configuração em `%LOCALAPPDATA%\FiskMediaWidget\config.json`; não inclua configurações privadas ou arquivos `.env` em distribuições. A chave de cliente Firebase padrão faz parte do código e não substitui regras de acesso adequadas no Firebase. As bibliotecas nlohmann/json e QR-Code-generator têm licença MIT; mantenha os respectivos avisos de licença ao redistribuir.

@@ -169,7 +169,7 @@ void paint_layer(HWND hwnd,bool pop){
             
             // PIN - keep size, bold
             if(busy&&!usable()) loading_dots(g,textX,textBlockY+7,4);
-            else text(g,usable()?wpin():L"----",textX,textBlockY,W-textX-6,pinSize,pinSize,p.fg,true);
+            else text(g,L"PIN "+(usable()?wpin():L"----"),textX,textBlockY,W-textX-6,pinSize,pinSize,p.fg,true);
             
             // Domain - increased size and improved contrast
             text(g,L"fisk.limosin.com.br",textX,textBlockY+pinSize+2,W-textX-6,domainSize,domainSize,p.muted);
@@ -646,6 +646,13 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         
         case WM_MOUSEACTIVATE:
             if(h==widget)return MA_NOACTIVATE;
+            break;
+
+        case WM_SETCURSOR:
+            if(h==widget && LOWORD(l)==HTCLIENT){
+                SetCursor(LoadCursorW(nullptr,IDC_HAND));
+                return TRUE;
+            }
             break;
         
         case WM_MOUSEMOVE:
